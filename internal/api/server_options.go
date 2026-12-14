@@ -9,6 +9,7 @@ import (
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/config"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/logging"
 	"github.com/router-for-me/CLIProxyAPI/v8/internal/pluginhost"
+	"github.com/router-for-me/CLIProxyAPI/v8/internal/registry"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/api/handlers"
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/cliproxy/auth"
 )
@@ -47,10 +48,30 @@ func effectiveSDKConfig(cfg *config.Config) *config.SDKConfig {
 	sdkCfg := cfg.SDKConfig
 	sdkCfg.CodexOrphanDelegationCompatibility = cfg.Codex.OrphanDelegationCompatibility
 	sdkCfg.CodexResponseSteering = cfg.Codex.ResponseSteering
+	sdkCfg.GlobalModelMappings = config.CloneModelMappings(cfg.Routing.ModelMappings)
 	if cfg.CommercialMode {
 		sdkCfg.RequestLog = false
 	}
 	return &sdkCfg
+}
+
+func syncRegistryGlobalModelMappings(cfg *config.Config) {
+	if cfg == nil {
+		registry.GetGlobalRegistry().SetGlobalModelMappings(nil)
+		return
+	}
+	active := make([]registry.GlobalModelMapping, 0, len(cfg.Routing.ModelMappings))
+	for _, entry := range cfg.Routing.ModelMappings {
+		if !entry.IsEnabled() {
+			continue
+		}
+		active = append(active, registry.GlobalModelMapping{
+			Name:        entry.Name,
+			Target:      entry.Target,
+			DisplayName: entry.DisplayName,
+		})
+	}
+	registry.GetGlobalRegistry().SetGlobalModelMappings(active)
 }
 
 // WithMiddleware appends additional Gin middleware during server construction.

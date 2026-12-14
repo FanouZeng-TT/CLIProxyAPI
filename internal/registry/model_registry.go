@@ -208,6 +208,10 @@ type ModelRegistry struct {
 	registrationEpoch atomic.Uint64
 	// hook is an optional callback sink for model registration changes
 	hook ModelRegistryHook
+	// globalModelMappings stores enabled global logical-to-target model mappings.
+	globalModelMappings []GlobalModelMapping
+	// globalModelMappingByKey indexes globalModelMappings by lower-case logical model name.
+	globalModelMappingByKey map[string]GlobalModelMapping
 }
 
 // Global model registry instance
@@ -344,6 +348,10 @@ func (r *ModelRegistry) GetResponsesWebSearchCapability(modelID string) *bool {
 
 	r.mutex.RLock()
 	defer r.mutex.RUnlock()
+
+	if target, ok := r.resolveGlobalModelTargetLocked(modelID); ok {
+		modelID = stripTrailingModelSuffix(target)
+	}
 
 	routes := make([]NativeCapabilityRoute, 0)
 	for clientID, modelIDs := range r.clientModels {
@@ -1403,13 +1411,29 @@ func (r *ModelRegistry) GetAvailableModelInfos() []*ModelInfo {
 	r.mutex.RLock()
 	defer r.mutex.RUnlock()
 
-	result := make([]*ModelInfo, 0, len(r.models))
+	result := make([]*ModelInfo, 0, len(r.models)+len(r.globalModelMappings))
+	indexByKey := make(map[string]int, len(r.models)+len(r.globalModelMappings))
 	for _, registration := range r.models {
 		available, _ := modelRegistrationAvailability(registration, now)
 		if !available || registration == nil || registration.Info == nil {
 			continue
 		}
-		result = append(result, cloneModelInfo(registration.Info))
+		cloned := cloneModelInfo(registration.Info)
+		indexByKey[strings.ToLower(strings.TrimSpace(cloned.ID))] = len(result)
+		result = append(result, cloned)
+	}
+	for _, mapping := range r.globalModelMappings {
+		mapped := r.synthesizeMappedModelInfoLocked(mapping, "", now)
+		if mapped == nil {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(mapped.ID))
+		if existingIdx, exists := indexByKey[key]; exists {
+			result[existingIdx] = mapped
+		} else {
+			indexByKey[key] = len(result)
+			result = append(result, mapped)
+		}
 	}
 	sort.Slice(result, func(i, j int) bool {
 		return strings.TrimSpace(result[i].ID) < strings.TrimSpace(result[j].ID)
@@ -1418,7 +1442,8 @@ func (r *ModelRegistry) GetAvailableModelInfos() []*ModelInfo {
 }
 
 func (r *ModelRegistry) buildAvailableModelsLocked(handlerType string, now time.Time) ([]map[string]any, time.Time) {
-	models := make([]map[string]any, 0, len(r.models))
+	models := make([]map[string]any, 0, len(r.models)+len(r.globalModelMappings))
+	indexByKey := make(map[string]int, len(r.models)+len(r.globalModelMappings))
 	var expiresAt time.Time
 
 	for _, registration := range r.models {
@@ -1432,6 +1457,24 @@ func (r *ModelRegistry) buildAvailableModelsLocked(handlerType string, now time.
 
 		model := r.convertModelToMap(registration.Info, handlerType)
 		if model != nil {
+			if registration.Info != nil {
+				indexByKey[strings.ToLower(strings.TrimSpace(registration.Info.ID))] = len(models)
+			}
+			models = append(models, model)
+		}
+	}
+
+	for _, mapping := range r.globalModelMappings {
+		mapped := r.synthesizeMappedModelInfoLocked(mapping, "", now)
+		model := r.convertModelToMap(mapped, handlerType)
+		if model == nil {
+			continue
+		}
+		key := strings.ToLower(strings.TrimSpace(mapping.Name))
+		if existingIdx, exists := indexByKey[key]; exists {
+			models[existingIdx] = model
+		} else {
+			indexByKey[key] = len(models)
 			models = append(models, model)
 		}
 	}
@@ -1650,8 +1693,13 @@ func (r *ModelRegistry) GetModelProviders(modelID string) []string {
 	r.mutex.RLock()
 	defer r.mutex.RUnlock()
 
-	registration, exists := r.models[modelID]
-	if !exists || registration == nil || len(registration.Providers) == 0 {
+	var registration *ModelRegistration
+	if target, ok := r.resolveGlobalModelTargetLocked(modelID); ok {
+		registration = r.findRegistrationByIDLocked(stripTrailingModelSuffix(target))
+	} else {
+		registration = r.models[modelID]
+	}
+	if registration == nil || len(registration.Providers) == 0 {
 		return nil
 	}
 
@@ -1701,6 +1749,9 @@ func (r *ModelRegistry) GetModelProviders(modelID string) []string {
 func (r *ModelRegistry) GetModelInfo(modelID, provider string) *ModelInfo {
 	r.mutex.RLock()
 	defer r.mutex.RUnlock()
+	if mapping, ok := r.globalModelMappingByKey[strings.ToLower(strings.TrimSpace(modelID))]; ok {
+		return r.synthesizeMappedModelInfoLocked(mapping, provider, time.Now())
+	}
 	if reg, ok := r.models[modelID]; ok && reg != nil {
 		// Try provider specific definition first
 		if provider != "" && reg.InfoByProvider != nil {

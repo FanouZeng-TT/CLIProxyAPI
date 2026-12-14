@@ -267,7 +267,27 @@ func (s *Service) applyManagerConfig(ctx context.Context, commit configCommit) b
 		return false
 	}
 	s.coreManager.SetOAuthModelAlias(commit.cfg.OAuthModelAlias)
+	syncRegistryGlobalModelMappings(commit.cfg)
 	return true
+}
+
+func syncRegistryGlobalModelMappings(cfg *config.Config) {
+	if cfg == nil {
+		registry.GetGlobalRegistry().SetGlobalModelMappings(nil)
+		return
+	}
+	active := make([]registry.GlobalModelMapping, 0, len(cfg.Routing.ModelMappings))
+	for _, entry := range cfg.Routing.ModelMappings {
+		if !entry.IsEnabled() {
+			continue
+		}
+		active = append(active, registry.GlobalModelMapping{
+			Name:        entry.Name,
+			Target:      entry.Target,
+			DisplayName: entry.DisplayName,
+		})
+	}
+	registry.GetGlobalRegistry().SetGlobalModelMappings(active)
 }
 
 func (s *Service) updateServerClientsContext(ctx context.Context, cfg *config.Config) bool {

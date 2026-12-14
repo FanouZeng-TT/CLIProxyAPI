@@ -466,6 +466,14 @@ func (h *OpenAIResponsesAPIHandler) ResponsesWebsocket(c *gin.Context) {
 		if requestModelName == "" {
 			requestModelName = strings.TrimSpace(gjson.GetBytes(lastRequest, "model").String())
 		}
+		if mappedModel := h.ResolveGlobalModelMapping(requestModelName); mappedModel != requestModelName {
+			requestModelName = mappedModel
+			if gjson.GetBytes(payload, "model").Exists() {
+				if rewritten, errSet := sjson.SetBytes(payload, "model", mappedModel); errSet == nil {
+					payload = rewritten
+				}
+			}
+		}
 		executionParent := context.WithValue(c.Request.Context(), "gin", c)
 		executionParent, routeOverridesModelResolution := h.PrepareStreamModelRoute(
 			executionParent,

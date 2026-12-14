@@ -197,6 +197,7 @@ func (s *Server) UpdateClientsContext(ctx context.Context, cfg *config.Config) b
 	s.oldConfigYaml = marshaledCfg
 	s.cfgMu.Unlock()
 
+	syncRegistryGlobalModelMappings(cfg)
 	s.handlers.UpdateClients(effectiveSDKConfig(cfg))
 	s.handlers.SetPluginHost(s.pluginHost)
 	if s.pluginHost != nil {

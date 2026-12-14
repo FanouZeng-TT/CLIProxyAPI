@@ -325,6 +325,9 @@ func LoadConfigOptional(configFile string, optional bool) (*Config, error) {
 	// Normalize global OAuth model name aliases.
 	cfg.SanitizeOAuthModelAlias()
 
+	// Normalize global routing model mappings.
+	cfg.SanitizeModelMappings()
+
 	// Normalize global OAuth model settings.
 	cfg.SanitizeOAuthSettings()
 

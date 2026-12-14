@@ -184,6 +184,15 @@ routing:
   # When true, unprefixed model requests only use credentials without a prefix (except when prefix == model name).
   force-model-prefix: false
 
+  # Global logical-to-target model mappings applied across all protocols and clients
+  # (Anthropic, OpenAI, Responses, Gemini, and plugin executors).
+  # model-mappings:
+  #   - name: "opus"
+  #     target: "claude-opus-4-6"
+  #     enabled: true
+  #   - name: "haiku"
+  #     target: "claude-haiku-4-5"
+
   retry:
     # Number of additional credential retry rounds after the first round exhausts
     # its eligible credentials. Round 0 is the initial round; round r only admits

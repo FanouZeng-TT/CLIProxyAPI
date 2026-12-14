@@ -446,6 +446,23 @@ type RoutingConfig struct {
 	//     auth errors (429, 401/402/403, 404/model support, invalid_grant) rebind as normal.
 	// Ignored when SessionAffinity is false.
 	SessionAffinityRebindOn string `yaml:"session-affinity-rebind-on,omitempty" json:"session-affinity-rebind-on,omitempty"`
+
+	// ModelMappings defines global logical-to-target model name rewrites applied before routing
+	// across all protocols and clients (Anthropic, OpenAI, Responses, Gemini, and plugin executors).
+	ModelMappings []ModelMapping `yaml:"model-mappings,omitempty" json:"model-mappings,omitempty"`
+}
+
+// ModelMapping maps a client-facing logical model name (Name) to a target model (Target).
+type ModelMapping struct {
+	Name        string `yaml:"name" json:"name"`
+	Target      string `yaml:"target" json:"target"`
+	Enabled     *bool  `yaml:"enabled,omitempty" json:"enabled,omitempty"`
+	DisplayName string `yaml:"display-name,omitempty" json:"display-name,omitempty"`
+}
+
+// IsEnabled reports whether the mapping rule is active. Omitted Enabled defaults to true.
+func (m ModelMapping) IsEnabled() bool {
+	return m.Enabled == nil || *m.Enabled
 }
 
 // OAuthModelAlias defines a model ID alias for a specific channel.

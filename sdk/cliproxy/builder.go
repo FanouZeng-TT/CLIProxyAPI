@@ -269,6 +269,7 @@ func (b *Builder) Build() (*Service, error) {
 	coreManager.SetRoundTripperProvider(newDefaultRoundTripperProvider())
 	coreManager.SetConfig(b.cfg)
 	coreManager.SetOAuthModelAlias(b.cfg.OAuthModelAlias)
+	syncRegistryGlobalModelMappings(b.cfg)
 	if pluginHost != nil {
 		coreManager.SetPluginScheduler(pluginHost)
 	}

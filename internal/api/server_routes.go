@@ -248,6 +248,9 @@ func (s *Server) codexAlphaSearchModelRouterHost() handlers.PluginModelRouterHos
 }
 
 func (s *Server) codexAlphaSearchSelectionModel(ctx context.Context, c *gin.Context, body []byte, model string) (string, error) {
+	if s != nil && s.handlers != nil {
+		model = s.handlers.ResolveGlobalModelMapping(model)
+	}
 	host := s.codexAlphaSearchModelRouterHost()
 	if host == nil {
 		return model, nil
