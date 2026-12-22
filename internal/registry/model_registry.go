@@ -212,6 +212,8 @@ type ModelRegistry struct {
 	globalModelMappings []GlobalModelMapping
 	// globalModelMappingByKey indexes globalModelMappings by lower-case logical model name.
 	globalModelMappingByKey map[string]GlobalModelMapping
+	// exposeOnlyMappedModels restricts client-facing model listings to globalModelMappings when non-empty.
+	exposeOnlyMappedModels bool
 }
 
 // Global model registry instance
@@ -1411,6 +1413,16 @@ func (r *ModelRegistry) GetAvailableModelInfos() []*ModelInfo {
 	r.mutex.RLock()
 	defer r.mutex.RUnlock()
 
+	if r.exposeOnlyMappedModels && len(r.globalModelMappings) > 0 {
+		result := make([]*ModelInfo, 0, len(r.globalModelMappings))
+		for _, mapping := range r.globalModelMappings {
+			if mapped := r.synthesizeMappedModelInfoLocked(mapping, "", now); mapped != nil {
+				result = append(result, mapped)
+			}
+		}
+		return result
+	}
+
 	result := make([]*ModelInfo, 0, len(r.models)+len(r.globalModelMappings))
 	indexByKey := make(map[string]int, len(r.models)+len(r.globalModelMappings))
 	for _, registration := range r.models {
@@ -1441,10 +1453,46 @@ func (r *ModelRegistry) GetAvailableModelInfos() []*ModelInfo {
 	return result
 }
 
+// GetUnderlyingAvailableModelInfos returns cloned metadata for all real registered
+// backend models (OAuth, API Key, and plugin models), excluding global logical mappings
+// and unaffected by expose-only-mapped-models mode.
+func (r *ModelRegistry) GetUnderlyingAvailableModelInfos() []*ModelInfo {
+	now := time.Now()
+	r.mutex.RLock()
+	defer r.mutex.RUnlock()
+
+	result := make([]*ModelInfo, 0, len(r.models))
+	for _, registration := range r.models {
+		available, _ := modelRegistrationAvailability(registration, now)
+		if !available || registration == nil || registration.Info == nil {
+			continue
+		}
+		result = append(result, cloneModelInfo(registration.Info))
+	}
+	sort.Slice(result, func(i, j int) bool {
+		return strings.TrimSpace(result[i].ID) < strings.TrimSpace(result[j].ID)
+	})
+	return result
+}
+
 func (r *ModelRegistry) buildAvailableModelsLocked(handlerType string, now time.Time) ([]map[string]any, time.Time) {
+	exposeOnly := r.exposeOnlyMappedModels && len(r.globalModelMappings) > 0
+	var expiresAt time.Time
+
+	if exposeOnly {
+		models := make([]map[string]any, 0, len(r.globalModelMappings))
+		for _, mapping := range r.globalModelMappings {
+			mapped := r.synthesizeMappedModelInfoLocked(mapping, "", now)
+			model := r.convertModelToMap(mapped, handlerType)
+			if model != nil {
+				models = append(models, model)
+			}
+		}
+		return models, expiresAt
+	}
+
 	models := make([]map[string]any, 0, len(r.models)+len(r.globalModelMappings))
 	indexByKey := make(map[string]int, len(r.models)+len(r.globalModelMappings))
-	var expiresAt time.Time
 
 	for _, registration := range r.models {
 		available, registrationExpiresAt := modelRegistrationAvailability(registration, now)

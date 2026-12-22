@@ -273,7 +273,7 @@ func (s *Service) applyManagerConfig(ctx context.Context, commit configCommit) b
 
 func syncRegistryGlobalModelMappings(cfg *config.Config) {
 	if cfg == nil {
-		registry.GetGlobalRegistry().SetGlobalModelMappings(nil)
+		registry.GetGlobalRegistry().SetGlobalModelMappingsConfig(nil, false)
 		return
 	}
 	active := make([]registry.GlobalModelMapping, 0, len(cfg.Routing.ModelMappings))
@@ -285,9 +285,10 @@ func syncRegistryGlobalModelMappings(cfg *config.Config) {
 			Name:        entry.Name,
 			Target:      entry.Target,
 			DisplayName: entry.DisplayName,
+			Thinking:    entry.Thinking,
 		})
 	}
-	registry.GetGlobalRegistry().SetGlobalModelMappings(active)
+	registry.GetGlobalRegistry().SetGlobalModelMappingsConfig(active, cfg.Routing.ExposeOnlyMappedModels)
 }
 
 func (s *Service) updateServerClientsContext(ctx context.Context, cfg *config.Config) bool {

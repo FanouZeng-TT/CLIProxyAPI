@@ -93,3 +93,67 @@ func TestGlobalModelMappingsInRegistry(t *testing.T) {
 		}
 	}
 }
+
+func TestGlobalModelMappingsExposeOnlyMode(t *testing.T) {
+	reg := newGlobalMappingTestRegistry()
+	reg.RegisterClient("client-1", "custom-plugin", []*ModelInfo{
+		{
+			ID:               "provider-a/model-pro",
+			Object:           "model",
+			OwnedBy:          "custom-plugin",
+			DisplayName:      "Provider A Model Pro",
+			ContextLength:    400000,
+			MaxContextLength: 400000,
+			Thinking: &ThinkingSupport{
+				Levels: []string{"low", "medium", "high"},
+			},
+		},
+		{
+			ID:            "provider-b/model-fast",
+			Object:        "model",
+			OwnedBy:       "custom-plugin",
+			ContextLength: 200000,
+		},
+	})
+
+	reg.SetGlobalModelMappingsConfig([]GlobalModelMapping{
+		{Name: "opus", Target: "provider-a/model-pro", Thinking: "high"},
+		{Name: "haiku", Target: "provider-b/model-fast"},
+	}, true)
+
+	// Client-facing model list should contain ONLY enabled mapped models in configured order.
+	openaiModels := reg.GetAvailableModels("openai")
+	if len(openaiModels) != 2 {
+		t.Fatalf("expected exactly 2 exposed models, got %d: %+v", len(openaiModels), openaiModels)
+	}
+	if openaiModels[0]["id"] != "opus" || openaiModels[1]["id"] != "haiku" {
+		t.Fatalf("expected [opus, haiku], got [%v, %v]", openaiModels[0]["id"], openaiModels[1]["id"])
+	}
+
+	// GetAvailableModelInfos should also respect expose-only mode.
+	exposedInfos := reg.GetAvailableModelInfos()
+	if len(exposedInfos) != 2 || exposedInfos[0].ID != "opus" || exposedInfos[1].ID != "haiku" {
+		t.Fatalf("unexpected exposed infos: %+v", exposedInfos)
+	}
+
+	// Underlying backend models must remain intact for management UI selection.
+	underlying := reg.GetUnderlyingAvailableModelInfos()
+	if len(underlying) != 2 || underlying[0].ID != "provider-a/model-pro" || underlying[1].ID != "provider-b/model-fast" {
+		t.Fatalf("unexpected underlying infos: %+v", underlying)
+	}
+	if underlying[0].Thinking == nil || len(underlying[0].Thinking.Levels) != 3 {
+		t.Fatalf("expected thinking metadata preserved on underlying models: %+v", underlying[0].Thinking)
+	}
+
+	// Direct routing to underlying models must remain permitted for existing sessions.
+	if providers := reg.GetModelProviders("provider-a/model-pro"); len(providers) != 1 || providers[0] != "custom-plugin" {
+		t.Fatalf("expected direct routing to underlying model to stay allowed, got %v", providers)
+	}
+
+	// Safety guard: expose-only with zero active mappings falls back to exposing backend models.
+	reg.SetGlobalModelMappingsConfig(nil, true)
+	fallbackModels := reg.GetAvailableModels("openai")
+	if len(fallbackModels) != 2 {
+		t.Fatalf("expected fallback to 2 underlying models when mappings empty, got %d", len(fallbackModels))
+	}
+}

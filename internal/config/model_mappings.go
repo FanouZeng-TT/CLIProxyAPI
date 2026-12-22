@@ -8,6 +8,19 @@ import (
 
 const maxGlobalModelMappingHops = 4
 
+// NormalizeModelMappingThinking validates and normalizes a mapping's thinking depth override.
+// Empty string or "inherit" resolves to "" (preserve client thinking configuration).
+func NormalizeModelMappingThinking(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "inherit":
+		return ""
+	case "none", "auto", "minimal", "low", "medium", "high", "xhigh", "max":
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return ""
+	}
+}
+
 // CloneModelMappings returns a defensive copy of a ModelMapping slice.
 func CloneModelMappings(mappings []ModelMapping) []ModelMapping {
 	if len(mappings) == 0 {
@@ -25,6 +38,7 @@ func CloneModelMappings(mappings []ModelMapping) []ModelMapping {
 			Target:      entry.Target,
 			Enabled:     enabled,
 			DisplayName: entry.DisplayName,
+			Thinking:    NormalizeModelMappingThinking(entry.Thinking),
 		}
 	}
 	return out
@@ -61,21 +75,28 @@ func (cfg *Config) SanitizeModelMappings() {
 			Target:      target,
 			Enabled:     enabled,
 			DisplayName: strings.TrimSpace(entry.DisplayName),
+			Thinking:    NormalizeModelMappingThinking(entry.Thinking),
 		})
 	}
 	cfg.Routing.ModelMappings = clean
 }
 
+type activeModelMappingRule struct {
+	target   string
+	thinking string
+}
+
 // ResolveModelMapping resolves a client-requested logical model name through enabled global mappings.
-// It supports case-insensitive matching, preserves incoming thinking suffixes when the target does not
-// already carry one, and guards against multi-hop cycles.
+// It supports case-insensitive matching, applies fixed thinking overrides when configured (taking
+// precedence over client suffixes), preserves incoming thinking suffixes in inherit mode when the
+// target does not already carry one, and guards against multi-hop cycles.
 func ResolveModelMapping(mappings []ModelMapping, modelName string) string {
 	current := strings.TrimSpace(modelName)
 	if current == "" || len(mappings) == 0 {
 		return modelName
 	}
 
-	byName := make(map[string]string, len(mappings))
+	byName := make(map[string]activeModelMappingRule, len(mappings))
 	for _, entry := range mappings {
 		if !entry.IsEnabled() {
 			continue
@@ -87,7 +108,10 @@ func ResolveModelMapping(mappings []ModelMapping, modelName string) string {
 		}
 		key := strings.ToLower(name)
 		if _, exists := byName[key]; !exists {
-			byName[key] = target
+			byName[key] = activeModelMappingRule{
+				target:   target,
+				thinking: NormalizeModelMappingThinking(entry.Thinking),
+			}
 		}
 	}
 	if len(byName) == 0 {
@@ -96,10 +120,14 @@ func ResolveModelMapping(mappings []ModelMapping, modelName string) string {
 
 	visited := map[string]struct{}{strings.ToLower(current): {}}
 	resolved := current
+	lockedThinking := ""
 	for hop := 0; hop < maxGlobalModelMappingHops; hop++ {
-		next, matched := resolveSingleModelMappingHop(byName, resolved)
+		next, ruleThinking, matched := resolveSingleModelMappingHop(byName, resolved)
 		if !matched || strings.EqualFold(next, resolved) {
 			break
+		}
+		if lockedThinking == "" && ruleThinking != "" {
+			lockedThinking = ruleThinking
 		}
 		nextKey := strings.ToLower(next)
 		if _, seen := visited[nextKey]; seen {
@@ -108,27 +136,45 @@ func ResolveModelMapping(mappings []ModelMapping, modelName string) string {
 		visited[nextKey] = struct{}{}
 		resolved = next
 	}
+	if lockedThinking != "" {
+		base := strings.TrimSpace(thinking.ParseSuffix(resolved).ModelName)
+		if base != "" {
+			return base + "(" + lockedThinking + ")"
+		}
+	}
 	return resolved
 }
 
-func resolveSingleModelMappingHop(byName map[string]string, model string) (string, bool) {
-	if target, ok := byName[strings.ToLower(model)]; ok {
-		return target, true
+func resolveSingleModelMappingHop(byName map[string]activeModelMappingRule, model string) (string, string, bool) {
+	if rule, ok := byName[strings.ToLower(model)]; ok {
+		if rule.thinking != "" {
+			base := strings.TrimSpace(thinking.ParseSuffix(rule.target).ModelName)
+			if base != "" {
+				return base + "(" + rule.thinking + ")", rule.thinking, true
+			}
+		}
+		return rule.target, "", true
 	}
 	parsed := thinking.ParseSuffix(model)
 	if !parsed.HasSuffix {
-		return model, false
+		return model, "", false
 	}
 	base := strings.TrimSpace(parsed.ModelName)
 	if base == "" {
-		return model, false
+		return model, "", false
 	}
-	target, ok := byName[strings.ToLower(base)]
+	rule, ok := byName[strings.ToLower(base)]
 	if !ok {
-		return model, false
+		return model, "", false
 	}
-	if thinking.ParseSuffix(target).HasSuffix {
-		return target, true
+	if rule.thinking != "" {
+		targetBase := strings.TrimSpace(thinking.ParseSuffix(rule.target).ModelName)
+		if targetBase != "" {
+			return targetBase + "(" + rule.thinking + ")", rule.thinking, true
+		}
 	}
-	return target + "(" + parsed.RawSuffix + ")", true
+	if thinking.ParseSuffix(rule.target).HasSuffix {
+		return rule.target, "", true
+	}
+	return rule.target + "(" + parsed.RawSuffix + ")", "", true
 }

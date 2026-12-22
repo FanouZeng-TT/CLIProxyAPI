@@ -151,3 +151,57 @@ func TestGetStaticModelDefinitions_RejectsUnknownChannel(t *testing.T) {
 		t.Fatalf("body = %#v, want unknown channel error for nonexistent-provider", body)
 	}
 }
+
+func TestGetAvailableModels_ReturnsUnderlyingModelsEvenWhenExposeOnlyEnabled(t *testing.T) {
+	reg := registry.GetGlobalRegistry()
+	const clientID = "test-mgmt-available-models-client"
+	reg.RegisterClient(clientID, "test-provider", []*registry.ModelInfo{
+		{
+			ID:          "test-underlying-model-alpha",
+			DisplayName: "Underlying Alpha",
+			Thinking: &registry.ThinkingSupport{
+				Levels: []string{"low", "medium", "high"},
+			},
+		},
+	})
+	reg.SetGlobalModelMappingsConfig([]registry.GlobalModelMapping{
+		{Name: "test-logical-only-slot", Target: "test-underlying-model-alpha", Thinking: "high"},
+	}, true)
+	t.Cleanup(func() {
+		reg.SetGlobalModelMappingsConfig(nil, false)
+		reg.UnregisterClient(clientID)
+	})
+
+	h := NewHandlerWithoutConfigFilePath(&config.Config{AuthDir: t.TempDir()}, nil)
+	gin.SetMode(gin.TestMode)
+	rec := httptest.NewRecorder()
+	ctx, _ := gin.CreateTestContext(rec)
+	ctx.Request = httptest.NewRequest(http.MethodGet, "/v8/management/routing/available-models", nil)
+	h.GetAvailableModels(ctx)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var body struct {
+		Models []registry.ModelInfo `json:"models"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+
+	foundUnderlying := false
+	for _, m := range body.Models {
+		if m.ID == "test-logical-only-slot" {
+			t.Fatalf("expected logical mapping slot to be excluded from underlying available models")
+		}
+		if m.ID == "test-underlying-model-alpha" {
+			foundUnderlying = true
+			if m.Thinking == nil || len(m.Thinking.Levels) != 3 {
+				t.Fatalf("expected thinking capabilities on underlying model, got %+v", m.Thinking)
+			}
+		}
+	}
+	if !foundUnderlying {
+		t.Fatalf("expected test-underlying-model-alpha in underlying available models")
+	}
+}

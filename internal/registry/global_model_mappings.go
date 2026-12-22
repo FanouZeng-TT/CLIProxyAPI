@@ -12,11 +12,24 @@ type GlobalModelMapping struct {
 	Name        string
 	Target      string
 	DisplayName string
+	Thinking    string
 }
 
 // SetGlobalModelMappings replaces the registry's global logical-to-target model mappings
-// and invalidates cached model list snapshots.
+// while preserving the current expose-only mode, and invalidates cached model list snapshots.
 func (r *ModelRegistry) SetGlobalModelMappings(mappings []GlobalModelMapping) {
+	if r == nil {
+		return
+	}
+	r.mutex.RLock()
+	exposeOnly := r.exposeOnlyMappedModels
+	r.mutex.RUnlock()
+	r.SetGlobalModelMappingsConfig(mappings, exposeOnly)
+}
+
+// SetGlobalModelMappingsConfig replaces both the registry's global mappings and the
+// expose-only-mapped-models switch, invalidating cached model list snapshots on change.
+func (r *ModelRegistry) SetGlobalModelMappingsConfig(mappings []GlobalModelMapping, exposeOnlyMapped bool) {
 	if r == nil {
 		return
 	}
@@ -24,11 +37,12 @@ func (r *ModelRegistry) SetGlobalModelMappings(mappings []GlobalModelMapping) {
 	defer r.mutex.Unlock()
 
 	if len(mappings) == 0 {
-		if len(r.globalModelMappings) == 0 {
+		if len(r.globalModelMappings) == 0 && r.exposeOnlyMappedModels == exposeOnlyMapped {
 			return
 		}
 		r.globalModelMappings = nil
 		r.globalModelMappingByKey = nil
+		r.exposeOnlyMappedModels = exposeOnlyMapped
 		r.invalidateAvailableModelsCacheLocked()
 		return
 	}
@@ -49,12 +63,13 @@ func (r *ModelRegistry) SetGlobalModelMappings(mappings []GlobalModelMapping) {
 			Name:        name,
 			Target:      target,
 			DisplayName: strings.TrimSpace(entry.DisplayName),
+			Thinking:    strings.ToLower(strings.TrimSpace(entry.Thinking)),
 		}
 		next = append(next, cleaned)
 		byKey[key] = cleaned
 	}
 
-	if len(next) == len(r.globalModelMappings) {
+	if r.exposeOnlyMappedModels == exposeOnlyMapped && len(next) == len(r.globalModelMappings) {
 		same := true
 		for i := range next {
 			if next[i] != r.globalModelMappings[i] {
@@ -69,6 +84,7 @@ func (r *ModelRegistry) SetGlobalModelMappings(mappings []GlobalModelMapping) {
 
 	r.globalModelMappings = next
 	r.globalModelMappingByKey = byKey
+	r.exposeOnlyMappedModels = exposeOnlyMapped
 	r.invalidateAvailableModelsCacheLocked()
 }
 

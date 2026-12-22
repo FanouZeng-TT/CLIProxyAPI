@@ -37,6 +37,19 @@ func (h *Handler) GetStaticModelDefinitions(c *gin.Context) {
 	})
 }
 
+// GetAvailableModels returns all underlying registered backend models (OAuth, API Key,
+// and plugin models) with metadata such as display_name and thinking capabilities,
+// unaffected by routing.expose-only-mapped-models.
+func (h *Handler) GetAvailableModels(c *gin.Context) {
+	models := registry.GetGlobalRegistry().GetUnderlyingAvailableModelInfos()
+	if models == nil {
+		models = []*registry.ModelInfo{}
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"models": models,
+	})
+}
+
 func (h *Handler) pluginModelDefinitionsByChannel(channel string) []*registry.ModelInfo {
 	var host *pluginhost.Host
 	if h != nil {

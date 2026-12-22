@@ -94,6 +94,9 @@ func BuildConfigChangeDetails(oldCfg, newCfg *config.Config) []string {
 	if oldCfg.ForceModelPrefix != newCfg.ForceModelPrefix {
 		changes = append(changes, fmt.Sprintf("force-model-prefix: %t -> %t", oldCfg.ForceModelPrefix, newCfg.ForceModelPrefix))
 	}
+	if oldCfg.Routing.ExposeOnlyMappedModels != newCfg.Routing.ExposeOnlyMappedModels {
+		changes = append(changes, fmt.Sprintf("routing.expose-only-mapped-models: %t -> %t", oldCfg.Routing.ExposeOnlyMappedModels, newCfg.Routing.ExposeOnlyMappedModels))
+	}
 	if !reflect.DeepEqual(oldCfg.Routing.ModelMappings, newCfg.Routing.ModelMappings) {
 		changes = append(changes, fmt.Sprintf("routing.model-mappings: %d -> %d", len(oldCfg.Routing.ModelMappings), len(newCfg.Routing.ModelMappings)))
 	}

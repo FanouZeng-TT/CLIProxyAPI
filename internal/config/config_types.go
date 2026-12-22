@@ -447,6 +447,11 @@ type RoutingConfig struct {
 	// Ignored when SessionAffinity is false.
 	SessionAffinityRebindOn string `yaml:"session-affinity-rebind-on,omitempty" json:"session-affinity-rebind-on,omitempty"`
 
+	// ExposeOnlyMappedModels restricts client-facing model listings (/v1/models, /v1beta/models)
+	// to only enabled entries in ModelMappings when at least one enabled mapping exists.
+	// Defaults to false.
+	ExposeOnlyMappedModels bool `yaml:"expose-only-mapped-models,omitempty" json:"expose-only-mapped-models,omitempty"`
+
 	// ModelMappings defines global logical-to-target model name rewrites applied before routing
 	// across all protocols and clients (Anthropic, OpenAI, Responses, Gemini, and plugin executors).
 	ModelMappings []ModelMapping `yaml:"model-mappings,omitempty" json:"model-mappings,omitempty"`
@@ -458,6 +463,10 @@ type ModelMapping struct {
 	Target      string `yaml:"target" json:"target"`
 	Enabled     *bool  `yaml:"enabled,omitempty" json:"enabled,omitempty"`
 	DisplayName string `yaml:"display-name,omitempty" json:"display-name,omitempty"`
+	// Thinking overrides the reasoning/thinking depth for requests routed through this mapping.
+	// Empty or "inherit" preserves the client's thinking configuration.
+	// Supported fixed levels: "none", "auto", "minimal", "low", "medium", "high", "xhigh", "max".
+	Thinking string `yaml:"thinking,omitempty" json:"thinking,omitempty"`
 }
 
 // IsEnabled reports whether the mapping rule is active. Omitted Enabled defaults to true.

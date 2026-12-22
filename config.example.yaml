@@ -186,9 +186,13 @@ routing:
 
   # Global logical-to-target model mappings applied across all protocols and clients
   # (Anthropic, OpenAI, Responses, Gemini, and plugin executors).
+  # When expose-only-mapped-models is true (and at least one mapping is enabled),
+  # /v1/models and /v1beta/models expose only the enabled logical models below.
+  # expose-only-mapped-models: false
   # model-mappings:
   #   - name: "opus"
   #     target: "claude-opus-4-6"
+  #     thinking: "high" # optional: omit or "inherit" to follow client; or none/minimal/low/medium/high/xhigh/max
   #     enabled: true
   #   - name: "haiku"
   #     target: "claude-haiku-4-5"

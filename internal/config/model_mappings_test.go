@@ -41,7 +41,9 @@ func TestResolveModelMapping(t *testing.T) {
 		{Name: "opus", Target: "provider-a/model-pro"},
 		{Name: "sonnet", Target: "provider-b/model-fast(high)"},
 		{Name: "haiku", Target: "claude-haiku-4-5", Enabled: boolPtr(false)},
+		{Name: "fable", Target: "provider-c/model-deep", Thinking: "high"},
 		{Name: "review", Target: "opus"},
+		{Name: "review-fixed", Target: "opus", Thinking: "xhigh"},
 		{Name: "loop-a", Target: "loop-b"},
 		{Name: "loop-b", Target: "loop-a"},
 	}
@@ -55,8 +57,11 @@ func TestResolveModelMapping(t *testing.T) {
 		{"opus(max)", "provider-a/model-pro(max)"},
 		{"sonnet(low)", "provider-b/model-fast(high)"},
 		{"haiku", "haiku"},
+		{"fable", "provider-c/model-deep(high)"},
+		{"fable(low)", "provider-c/model-deep(high)"},
 		{"review", "provider-a/model-pro"},
 		{"review(medium)", "provider-a/model-pro(medium)"},
+		{"review-fixed(low)", "provider-a/model-pro(xhigh)"},
 		{"loop-a", "loop-b"},
 		{"unmapped-model", "unmapped-model"},
 	}
@@ -72,12 +77,18 @@ func TestV8ConfigParsesAndValidatesModelMappings(t *testing.T) {
 	yamlDoc := []byte(`config-version: 8
 routing:
   strategy: round-robin
+  expose-only-mapped-models: true
   model-mappings:
     - name: opus
       target: provider-a/model-pro
+      thinking: high
       enabled: true
+    - name: sonnet
+      target: provider-a/model-balanced
+      thinking: inherit
     - name: haiku
       target: provider-b/model-fast
+      thinking: invalid-value
       enabled: false
 `)
 	if err := ValidateV8Config(yamlDoc); err != nil {
@@ -87,13 +98,19 @@ routing:
 	if err != nil {
 		t.Fatalf("ParseConfigBytes failed: %v", err)
 	}
-	if len(cfg.Routing.ModelMappings) != 2 {
-		t.Fatalf("expected 2 mappings, got %d", len(cfg.Routing.ModelMappings))
+	if !cfg.Routing.ExposeOnlyMappedModels {
+		t.Fatalf("expected expose-only-mapped-models=true")
 	}
-	if cfg.Routing.ModelMappings[0].Name != "opus" || cfg.Routing.ModelMappings[0].Target != "provider-a/model-pro" {
+	if len(cfg.Routing.ModelMappings) != 3 {
+		t.Fatalf("expected 3 mappings, got %d", len(cfg.Routing.ModelMappings))
+	}
+	if cfg.Routing.ModelMappings[0].Name != "opus" || cfg.Routing.ModelMappings[0].Target != "provider-a/model-pro" || cfg.Routing.ModelMappings[0].Thinking != "high" {
 		t.Fatalf("unexpected mapping[0]: %+v", cfg.Routing.ModelMappings[0])
 	}
-	if cfg.Routing.ModelMappings[1].IsEnabled() {
-		t.Fatalf("expected mapping[1] disabled")
+	if cfg.Routing.ModelMappings[1].Thinking != "" {
+		t.Fatalf("expected inherit thinking to normalize to empty string, got %q", cfg.Routing.ModelMappings[1].Thinking)
+	}
+	if cfg.Routing.ModelMappings[2].IsEnabled() || cfg.Routing.ModelMappings[2].Thinking != "" {
+		t.Fatalf("expected mapping[2] disabled with sanitized thinking, got %+v", cfg.Routing.ModelMappings[2])
 	}
 }
